@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Signal List Maker – Auto Mode</title>
+  <style>
+    :root{
+      --bg:#0b0e14; --card:#111827; --ink:#e5e7eb; --muted:#a5b4fc;
+      --line:#1f2937; --accent:#7c3aed;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font:15px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Arial;color:var(--ink);background:#0b0e14}
+    .wrap{max-width:860px;margin:24px auto;padding:0 16px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{margin:0;font-size:20px;color:#c4b5fd}
+    .clock{padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:#0f172a;font-variant-numeric:tabular-nums;color:#cbd5e1}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:14px}
+    label{display:block;font-size:12px;color:#9ca3af;margin:4px 0}
+    input,select,button,textarea{font:inherit}
+    .row{display:grid;grid-template-columns:repeat(12,1fr);gap:10px}
+    .ctrl{width:100%;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:#0f172a;color:#e5e7eb}
+    textarea.ctrl{height:110px;resize:vertical}
+    .btn{padding:9px 12px;border:none;border-radius:10px;cursor:pointer;font-weight:700}
+    .btn-primary{background:linear-gradient(90deg,#7c3aed,#06b6d4);color:#fff}
+    .btn-ghost{background:transparent;border:1px solid var(--line);color:#cbd5e1}
+    .sheet{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+    .sig{padding:10px 0;border-bottom:1px dashed #374151}
+    .sig:last-child{border-bottom:0}
+    .sig h3{margin:0 0 6px 0;letter-spacing:.4px}
+    .sig ul{margin:0 0 0 18px;padding:0}
+    .sig li{margin:6px 0}
+    .muted{color:#a5b4fc}
+    .badge{display:inline-block;background:#0f172a;border:1px solid #243142;border-radius:999px;padding:5px 10px;margin:0 6px 8px 0}
+    @media (max-width:560px){ .row{grid-template-columns:1fr 1fr} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>📡 Signal List Maker (Auto Mode)</h1>
+      <div class="clock" id="clock">--:--</div>
+    </header>
+
+    <section class="panel">
+      <div class="row">
+        <div style="grid-column:span 6">
+          <label for="start">Start from (HH:MM)</label>
+          <input id="start" class="ctrl" type="time" step="60" />
+        </div>
+        <div style="grid-column:span 3">
+          <label for="mode">Mode</label>
+          <select id="mode" class="ctrl">
+            <option value="mid">Mid Odds 11x–15x (safer)</option>
+            <option value="high">High Odds 20x–35x (riskier)</option>
+          </select>
+        </div>
+        <div style="grid-column:span 3">
+          <label for="interval">Interval (minutes)</label>
+          <input id="interval" class="ctrl" type="number" min="1" max="20" value="3" />
+        </div>
+      </div>
+
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="gen">Generate Once</button>
+        <button class="btn btn-ghost" id="autoOn">Auto Start</button>
+        <button class="btn btn-ghost" id="autoOff">Auto Stop</button>
+        <button class="btn btn-ghost" id="clear">Clear</button>
+        <button class="btn btn-ghost" id="copy">Copy for WhatsApp</button>
+      </div>
+      <div class="hint">Auto mode adds a new signal every N minutes.</div>
+    </section>
+
+    <section class="sheet">
+      <div id="sheet"></div>
+    </section>
+
+    <p class="hint">⚠️ Crash/RNG games have no guaranteed outcomes. These signals are demo only.</p>
+  </div>
+
+  <script>
+    // ---------- helpers ----------
+    const $ = s => document.querySelector(s);
+    const pad = n => String(n).padStart(2,'0');
+    const rand = (a,b) => Math.floor(Math.random()*(b-a+1))+a;
+
+    function nowHM(){ const d=new Date(); return {h:d.getHours(), m:d.getMinutes()}; }
+    function setClock(){ const {h,m}=nowHM(); $('#clock').textContent = `${pad(h)}:${pad(m)}`; }
+    setInterval(setClock, 1000); setClock();
+
+    // storage
+    const KEY = 'sig_list_auto';
+    const load = ()=> JSON.parse(localStorage.getItem(KEY)||'[]');
+    const save = a => localStorage.setItem(KEY, JSON.stringify(a));
+
+    // signal generator
+    function genSignals(startH, startM, mode, count){
+      const out=[]; let h=startH, m=startM;
+      const gaps = [ ()=>rand(3,5), ()=>rand(6,10), ()=>rand(9,14) ];
+      for(let i=0;i<count;i++){
+        const inc = gaps[i % gaps.length]();
+        m += inc; if(m>=60){ h=(h+1)%24; m-=60; }
+        const odd = (mode==='mid') ? (rand(110,150)/10) : (rand(200,350)/10);
+        const baseConf = (mode==='mid') ? 84 : 74;
+        const slope    = (mode==='mid') ? 2.2 : 1.6;
+        let conf = Math.round(Math.max(55, Math.min(90, baseConf - (odd - (mode==='mid'?11:20))*slope + (rand(-3,3)))));
+        const crash = Math.max(5, Math.min(40, 100 - conf + rand(-1,2)));
+        out.push({ time:`${pad(h)}:${pad(m)}`, odd:odd.toFixed(1), conf, crash });
+      }
+      return out;
+    }
+
+    function render(){
+      const box = $('#sheet'); box.innerHTML='';
+      const data = load();
+      data.forEach((s,idx)=>{
+        const el = document.createElement('div');
+        el.className='sig';
+        el.innerHTML = `
+          <h3>SIGNAL ${idx+1}</h3>
+          <ul>
+            <li>⏰ <b>${s.time}</b></li>
+            <li>🎲 Target Odd: <b>${s.odd}x</b></li>
+            <li>💥 Crash Prob: ~${s.crash}%</li>
+            <li>🔒 Confidence: ~${s.conf}%</li>
+          </ul>`;
+        box.appendChild(el);
+      });
+    }
+
+    function copyForWhatsApp(){
+      const data = load();
+      if(!data.length){ alert('No signals'); return; }
+      const txt = data.map((s,i)=>(
+        `SIGNAL ${i+1}\\n⏰ ${s.time}\\n🎲 Target Odd: ${s.odd}x\\n💥 Crash Prob: ~${s.crash}%\\n🔒 Confidence: ~${s.conf}%`
+      )).join("\\n\\n");
+      navigator.clipboard.writeText(txt).then(()=>alert('Copied 👍'));
+    }
+
+    // auto mode
+    let autoTimer=null, curH=0, curM=0;
+    function startAuto(interval,mode){
+      stopAuto();
+      const [hStr,mStr] = ($('#start').value || `${pad(nowHM().h)}:${pad(nowHM().m)}`).split(':');
+      curH=+hStr; curM=+mStr;
+      autoTimer=setInterval(()=>{
+        const newOnes=genSignals(curH,curM,mode,1);
+        const arr=load(); arr.push(...newOnes); save(arr); render();
+        // update clock baseline
+        curM+=interval; if(curM>=60){curH=(curH+1)%24; curM-=60;}
+      }, interval*60*1000);
+    }
+    function stopAuto(){ if(autoTimer){ clearInterval(autoTimer); autoTimer=null; } }
+
+    // wire UI
+    (function init(){
+      const n = nowHM(); $('#start').value = `${pad(n.h)}:${pad(n.m)}`;
+      render();
+      $('#gen').onclick = ()=>{
+        const [hStr,mStr] = ($('#start').value || `${pad(n.h)}:${pad(n.m)}`).split(':');
+        const mode=$('#mode').value;
+        const arr=load(); arr.push(...genSignals(+hStr,+mStr,mode,3)); save(arr); render();
+      };
+      $('#clear').onclick = ()=>{ localStorage.removeItem(KEY); render(); };
+      $('#copy').onclick = copyForWhatsApp;
+      $('#autoOn').onclick = ()=>{
+        const interval=+$('#interval').value||3; const mode=$('#mode').value;
+        startAuto(interval,mode); alert(`Auto started every ${interval} min`);
+      };
+      $('#autoOff').onclick = ()=>{ stopAuto(); alert('Auto stopped'); };
+    })();
+  </script>
+</body>
+</html>
